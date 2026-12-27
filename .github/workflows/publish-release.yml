@@ -1,0 +1,90 @@
+name: Publish GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Verify checksums and collect release assets
+        id: prepare
+        shell: bash
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="releases/${TAG}"
+          if [ ! -d "${RELEASE_DIR}" ]; then
+            echo "Release directory ${RELEASE_DIR} not found." >&2
+            exit 1
+          fi
+
+          if [ -f "${RELEASE_DIR}/SHA256SUMS.txt" ]; then
+            echo "Verifying SHA-256 checksums..."
+            (cd "${RELEASE_DIR}" && tr -d '\r' < SHA256SUMS.txt | sha256sum -c -)
+          fi
+
+          shopt -s nullglob
+          APKS=("${RELEASE_DIR}"/*.apk)
+          if [ "${#APKS[@]}" -eq 0 ]; then
+            echo "No .apk files found under ${RELEASE_DIR}" >&2
+            exit 1
+          fi
+          echo "Found APK assets: ${APKS[*]}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "release_dir=${RELEASE_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+          RELEASE_DIR: ${{ steps.prepare.outputs.release_dir }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ASSETS=("${RELEASE_DIR}"/*.apk)
+          if [ -f "${RELEASE_DIR}/SHA256SUMS.txt" ]; then
+            ASSETS+=("${RELEASE_DIR}/SHA256SUMS.txt")
+          fi
+
+          NOTES_ARGS=(--generate-notes)
+          if [ -f "${RELEASE_DIR}/RELEASE_NOTES.md" ]; then
+            NOTES_ARGS=(--notes-file "${RELEASE_DIR}/RELEASE_NOTES.md")
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            if [ -f "${RELEASE_DIR}/RELEASE_NOTES.md" ]; then
+              gh release edit "${TAG}" \
+                --title "Asleep ${TAG}" \
+                --notes-file "${RELEASE_DIR}/RELEASE_NOTES.md" \
+                --latest
+            else
+              gh release edit "${TAG}" \
+                --title "Asleep ${TAG}" \
+                --latest
+            fi
+            gh release upload "${TAG}" "${ASSETS[@]}" --clobber
+          else
+            gh release create "${TAG}" "${ASSETS[@]}" \
+              --title "Asleep ${TAG}" \
+              "${NOTES_ARGS[@]}" \
+              --latest
+          fi

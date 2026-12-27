@@ -1,0 +1,30 @@
+# Asleep Release
+
+**Asleep（哄睡）** Android 客户端的公开版本发布、安装包归档与在线更新检查仓库。
+
+- 开发者：`gmyboy`
+- 应用包名：`com.gmyboy.asleep`
+- 支持环境：Android 8.0+（API 26+），架构 `arm64-v8a`
+- 最新下载：[GitHub Releases](https://github.com/gmyboy/Asleep-Release/releases/latest)
+- 离线语音模型仓库：[gmyboy/Asleep-Model](https://github.com/gmyboy/Asleep-Model)
+
+## 版本归档
+
+| 版本 | Build | 发布日期 | 文件名 | 大小 | SHA-256 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `v0.2.0` | `3` | 2026-12-28 | [`Asleep-v0.2.0-release.apk`](releases/v0.2.0/Asleep-v0.2.0-release.apk) | 67.71 MB | `1d5fed01adbaafcff932b4cd4cac1617ddf087851d61f702aa933c04c8166b7e` |
+
+签名证书 SHA-256：`fad2ac9d327875c1d4dc3c6722f2d2b624e976973d11f77bfc087816d70434d7`
+
+## 自动发布机制
+
+仓库内置 [publish-release.yml](.github/workflows/publish-release.yml) 工作流，推送 `v*` 标签后会自动完成 GitHub Release 创建与 APK 附件发布，无需手动在网页端上传：
+
+1. 将版本安装包放入 `releases/<tag>/Asleep-<tag>-release.apk`（附 `RELEASE_NOTES.md` 与 `SHA256SUMS.txt`）并提交到 `main`。
+2. 创建对应标签并推送：
+   ```bash
+   git push origin main
+   git push origin v0.2.0
+   ```
+3. GitHub Actions 自动校验 SHA-256、创建/更新对应标签的 GitHub Release，并将 `.apk` 与 `SHA256SUMS.txt` 发布为 Release Asset。
+4. 客户端在 **设置 → 关于应用 → 检查更新** 中即可自动检测最新 Release 并下载安装。
