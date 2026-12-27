@@ -2,13 +2,17 @@ name: Publish GitHub Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+    paths:
+      - 'releases/**'
+      - '.github/workflows/publish-release.yml'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v0.2.0)'
-        required: true
+        description: 'Optional release tag to force create/update (e.g. v0.2.0). Leave empty to sync missing releases.'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -21,70 +25,113 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 0
 
-      - name: Verify checksums and collect release assets
-        id: prepare
-        shell: bash
-        env:
-          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-        run: |
-          set -euo pipefail
-          RELEASE_DIR="releases/${TAG}"
-          if [ ! -d "${RELEASE_DIR}" ]; then
-            echo "Release directory ${RELEASE_DIR} not found." >&2
-            exit 1
-          fi
-
-          if [ -f "${RELEASE_DIR}/SHA256SUMS.txt" ]; then
-            echo "Verifying SHA-256 checksums..."
-            (cd "${RELEASE_DIR}" && tr -d '\r' < SHA256SUMS.txt | sha256sum -c -)
-          fi
-
-          shopt -s nullglob
-          APKS=("${RELEASE_DIR}"/*.apk)
-          if [ "${#APKS[@]}" -eq 0 ]; then
-            echo "No .apk files found under ${RELEASE_DIR}" >&2
-            exit 1
-          fi
-          echo "Found APK assets: ${APKS[*]}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "release_dir=${RELEASE_DIR}" >> "$GITHUB_OUTPUT"
-
-      - name: Create or update GitHub Release
+      - name: Sync GitHub Releases from releases/v*
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.prepare.outputs.tag }}
-          RELEASE_DIR: ${{ steps.prepare.outputs.release_dir }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           shopt -s nullglob
-          ASSETS=("${RELEASE_DIR}"/*.apk)
-          if [ -f "${RELEASE_DIR}/SHA256SUMS.txt" ]; then
-            ASSETS+=("${RELEASE_DIR}/SHA256SUMS.txt")
+
+          mapfile -t RELEASE_DIRS < <(
+            for d in releases/v*; do
+              [ -d "$d" ] && echo "$d"
+            done | sort -V
+          )
+
+          if [ "${#RELEASE_DIRS[@]}" -eq 0 ]; then
+            echo "No releases/v* directories found."
+            exit 0
           fi
 
-          NOTES_ARGS=(--generate-notes)
-          if [ -f "${RELEASE_DIR}/RELEASE_NOTES.md" ]; then
-            NOTES_ARGS=(--notes-file "${RELEASE_DIR}/RELEASE_NOTES.md")
+          HIGHEST_TAG="$(basename "${RELEASE_DIRS[${#RELEASE_DIRS[@]}-1]}")"
+          echo "Detected release dirs: ${RELEASE_DIRS[*]} (highest: ${HIGHEST_TAG})"
+
+          CHANGED_FILES=""
+          if [ "${EVENT_NAME}" = "push" ] && [ -n "${BEFORE_SHA}" ] && [ "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ]; then
+            CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${CURRENT_SHA}" || true)"
           fi
 
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            if [ -f "${RELEASE_DIR}/RELEASE_NOTES.md" ]; then
-              gh release edit "${TAG}" \
-                --title "Asleep ${TAG}" \
-                --notes-file "${RELEASE_DIR}/RELEASE_NOTES.md" \
-                --latest
-            else
-              gh release edit "${TAG}" \
-                --title "Asleep ${TAG}" \
-                --latest
+          for dir in "${RELEASE_DIRS[@]}"; do
+            TAG="$(basename "${dir}")"
+            if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${INPUT_TAG}" ] && [ "${TAG}" != "${INPUT_TAG}" ]; then
+              continue
             fi
-            gh release upload "${TAG}" "${ASSETS[@]}" --clobber
-          else
-            gh release create "${TAG}" "${ASSETS[@]}" \
-              --title "Asleep ${TAG}" \
-              "${NOTES_ARGS[@]}" \
-              --latest
-          fi
+
+            APKS=("${dir}"/*.apk)
+            if [ "${#APKS[@]}" -eq 0 ]; then
+              echo "Skipping ${TAG}: no .apk found in ${dir}"
+              continue
+            fi
+
+            EXISTS=0
+            if gh release view "${TAG}" >/dev/null 2>&1; then
+              EXISTS=1
+            fi
+
+            DIR_CHANGED=0
+            if [ -n "${CHANGED_FILES}" ] && grep -q "^${dir}/" <<< "${CHANGED_FILES}"; then
+              DIR_CHANGED=1
+            fi
+
+            FORCE_UPDATE=0
+            if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${INPUT_TAG}" ]; then
+              FORCE_UPDATE=1
+            fi
+
+            if [ "${EXISTS}" -eq 1 ] && [ "${DIR_CHANGED}" -eq 0 ] && [ "${FORCE_UPDATE}" -eq 0 ]; then
+              echo "Release ${TAG} already exists and is unchanged, skipping."
+              continue
+            fi
+
+            if [ -f "${dir}/SHA256SUMS.txt" ]; then
+              echo "Verifying SHA-256 checksums for ${TAG}..."
+              (cd "${dir}" && tr -d '\r' < SHA256SUMS.txt | sha256sum -c -)
+            fi
+
+            ASSETS=("${APKS[@]}")
+            if [ -f "${dir}/SHA256SUMS.txt" ]; then
+              ASSETS+=("${dir}/SHA256SUMS.txt")
+            fi
+
+            IS_LATEST_ARG="--latest=false"
+            if [ "${TAG}" = "${HIGHEST_TAG}" ]; then
+              IS_LATEST_ARG="--latest"
+            fi
+
+            if [ "${EXISTS}" -eq 1 ]; then
+              echo "Updating existing release ${TAG}..."
+              if [ -f "${dir}/RELEASE_NOTES.md" ]; then
+                gh release edit "${TAG}" \
+                  --title "Asleep ${TAG}" \
+                  --notes-file "${dir}/RELEASE_NOTES.md" \
+                  "${IS_LATEST_ARG}"
+              else
+                gh release edit "${TAG}" \
+                  --title "Asleep ${TAG}" \
+                  "${IS_LATEST_ARG}"
+              fi
+              gh release upload "${TAG}" "${ASSETS[@]}" --clobber
+            else
+              echo "Creating release ${TAG}..."
+              if [ -f "${dir}/RELEASE_NOTES.md" ]; then
+                gh release create "${TAG}" "${ASSETS[@]}" \
+                  --target "${CURRENT_SHA}" \
+                  --title "Asleep ${TAG}" \
+                  --notes-file "${dir}/RELEASE_NOTES.md" \
+                  "${IS_LATEST_ARG}"
+              else
+                gh release create "${TAG}" "${ASSETS[@]}" \
+                  --target "${CURRENT_SHA}" \
+                  --title "Asleep ${TAG}" \
+                  --generate-notes \
+                  "${IS_LATEST_ARG}"
+              fi
+            fi
+          done

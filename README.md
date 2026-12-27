@@ -18,13 +18,9 @@
 
 ## 自动发布机制
 
-仓库内置 [publish-release.yml](.github/workflows/publish-release.yml) 工作流，推送 `v*` 标签后会自动完成 GitHub Release 创建与 APK 附件发布，无需手动在网页端上传：
+仓库内置 [publish-release.yml](.github/workflows/publish-release.yml) 工作流，只需向 `main` 分支提交并推送安装包，GitHub Actions 会自动打标签并发布 Release，无需手动推 tag 或网页端上传：
 
 1. 将版本安装包放入 `releases/<tag>/Asleep-<tag>-release.apk`（附 `RELEASE_NOTES.md` 与 `SHA256SUMS.txt`）并提交到 `main`。
-2. 创建对应标签并推送：
-   ```bash
-   git push origin main
-   git push origin v0.2.0
-   ```
-3. GitHub Actions 自动校验 SHA-256、创建/更新对应标签的 GitHub Release，并将 `.apk` 与 `SHA256SUMS.txt` 发布为 Release Asset。
+2. 在 GitHub Desktop 直接点击 **Push origin**（或 `git push origin main`）。
+3. GitHub Actions 自动校验 SHA-256、创建对应版本标签与 GitHub Release，并将 `.apk` 与 `SHA256SUMS.txt` 发布为 Release Asset。
 4. 客户端在 **设置 → 关于应用 → 检查更新** 中即可自动检测最新 Release 并下载安装。
