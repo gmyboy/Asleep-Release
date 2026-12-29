@@ -12,6 +12,7 @@
 
 | 版本 | Build | 发布日期 | 文件名 | 大小 | SHA-256 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| `v0.2.2` | `5` | 2026-12-29 | [`Asleep-v0.2.2-release.apk`](releases/v0.2.2/Asleep-v0.2.2-release.apk) | 67.74 MB | `a602fcc8fbf3a80a650c2a8d842a9d3a86cf739e2e18486365b9d5c77d1de06a` |
 | `v0.2.1` | `4` | 2026-12-28 | [`Asleep-v0.2.1-release.apk`](releases/v0.2.1/Asleep-v0.2.1-release.apk) | 67.72 MB | `f3173dd620e73ed94e752a3d4a9a8cc5c4573b7dfdd635fb2065b04674e46f50` |
 | `v0.2.0` | `3` | 2026-12-28 | [`Asleep-v0.2.0-release.apk`](releases/v0.2.0/Asleep-v0.2.0-release.apk) | 67.71 MB | `1d5fed01adbaafcff932b4cd4cac1617ddf087851d61f702aa933c04c8166b7e` |
 
